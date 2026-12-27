@@ -216,6 +216,11 @@ mod tests {
         let catalog = Catalog::builtin();
         assert_eq!(catalog.text("es", TITLE), "Idioma de la interfaz");
         assert_eq!(catalog.text("es-ES", TITLE), "Idioma de la interfaz");
+        // A text the two catalogues spell differently, so mapping es-ES back
+        // to the generic catalogue fails here instead of passing on a shared text.
+        let video = "settings.appearance.theme.background_source_video";
+        assert_eq!(catalog.text("es", video), "Video");
+        assert_eq!(catalog.text("es-ES", video), "Vídeo");
     }
 
     #[test]
