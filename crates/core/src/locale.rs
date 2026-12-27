@@ -49,24 +49,32 @@ pub const LANGUAGES: &[Language] = &[
         name: "Español",
         texts: include_str!("../locales/es.json"),
     },
+    Language {
+        code: "es-ES",
+        name: "Español (España)",
+        texts: include_str!("../locales/es-ES.json"),
+    },
 ];
 
-/// The language a saved or inherited value means: `es-AR` and `es_AR` are `es`,
-/// case does not matter, and an empty or unknown value is [`DEFAULT`].
+/// The language a saved or inherited value means: a code the interface offers
+/// (`es-ES`, whatever its case and with `-` or `_`), else the base language the
+/// value names (`es-AR` and `es_AR` are `es`), else [`DEFAULT`] (an empty or
+/// unknown value such as `fr`).
 pub fn normalize(value: &str) -> String {
-    let primary = value
+    let tags: Vec<String> = value
         .split(['-', '_'])
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    LANGUAGES
-        .iter()
-        .find(|language| language.code() == primary)
-        .map_or_else(
-            || DEFAULT.to_string(),
-            |language| language.code().to_string(),
-        )
+        .map(|tag| tag.trim().to_ascii_lowercase())
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    let offered = |tag: &str| {
+        LANGUAGES
+            .iter()
+            .find(|language| language.code().eq_ignore_ascii_case(tag))
+            .map(|language| language.code().to_string())
+    };
+    offered(&tags.join("-"))
+        .or_else(|| tags.first().and_then(|base| offered(base)))
+        .unwrap_or_else(|| DEFAULT.to_string())
 }
 
 /// The language a saved `settings.json` value means. A value that is not a
@@ -121,17 +129,21 @@ impl Catalog {
     }
 
     /// [`Catalog::text`] for a key that may not exist: the text in `locale`,
-    /// else in English, else `None`. For keys built from an id at run time
-    /// (an action's name), where a missing one means "show the plain name".
+    /// else in the base language `locale` names (`es-ES` to `es`), else in
+    /// English, else `None`. For keys built from an id at run time (an action's
+    /// name), where a missing one means "show the plain name".
     pub fn lookup(&self, locale: &str, key: &str) -> Option<&str> {
         let locale = normalize(locale);
-        [locale.as_str(), DEFAULT].into_iter().find_map(|code| {
-            self.texts
-                .get(code)
-                .and_then(|texts| texts.get(key))
-                .map(String::as_str)
-                .filter(|text| !text.is_empty())
-        })
+        let base = locale.split('-').next().unwrap_or(DEFAULT).to_string();
+        [locale.as_str(), base.as_str(), DEFAULT]
+            .into_iter()
+            .find_map(|code| {
+                self.texts
+                    .get(code)
+                    .and_then(|texts| texts.get(key))
+                    .map(String::as_str)
+                    .filter(|text| !text.is_empty())
+            })
     }
 }
 
@@ -179,6 +191,55 @@ mod tests {
         assert_eq!(from_json(&Value::from(3)), DEFAULT);
         assert_eq!(from_json(&Value::Array(vec![])), DEFAULT);
         assert_eq!(to_json("nonsense"), Value::from(DEFAULT));
+    }
+
+    #[test]
+    fn a_region_the_interface_offers_is_picked_above_its_base_language() {
+        assert_eq!(normalize("es-ES"), "es-ES");
+        assert_eq!(normalize("es_es"), "es-ES");
+        assert_eq!(normalize("ES-ES"), "es-ES");
+        // A region nobody offers still means the base language it names.
+        assert_eq!(normalize("es-MX"), "es");
+        assert_eq!(from_json(&to_json("es-ES")), "es-ES");
+        assert_eq!(to_json("es_es"), serde_json::Value::from("es-ES"));
+    }
+
+    #[test]
+    fn spanish_from_spain_is_offered_after_spanish_with_its_own_text() {
+        let spain = LANGUAGES
+            .iter()
+            .find(|language| language.code() == "es-ES")
+            .expect("Spanish from Spain is offered");
+        assert_eq!(spain.name(), "Español (España)");
+        let codes: Vec<&str> = LANGUAGES.iter().map(Language::code).collect();
+        assert_eq!(codes, ["en", "es", "es-ES"]);
+        let catalog = Catalog::builtin();
+        assert_eq!(catalog.text("es", TITLE), "Idioma de la interfaz");
+        assert_eq!(catalog.text("es-ES", TITLE), "Idioma de la interfaz");
+    }
+
+    #[test]
+    fn a_text_missing_from_a_region_is_shown_in_its_base_language_before_english() {
+        let catalog = Catalog::new(&[
+            Language {
+                code: "en",
+                name: "English",
+                texts: r#"{"settings.language.title": "Interface language"}"#,
+            },
+            Language {
+                code: "es",
+                name: "Español",
+                texts: r#"{"settings.language.title": "Idioma de la interfaz"}"#,
+            },
+            Language {
+                code: "es-ES",
+                name: "Español (España)",
+                texts: r#"{"settings.other.title": "Otro"}"#,
+            },
+        ]);
+        assert_eq!(catalog.text("es-ES", TITLE), "Idioma de la interfaz");
+        assert_eq!(catalog.text("es-ES", "settings.other.title"), "Otro");
+        assert_eq!(catalog.text("en", TITLE), "Interface language");
     }
 
     #[test]
