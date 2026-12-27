@@ -30,7 +30,7 @@ impl Language {
         self.code
     }
 
-    /// The name shown in the selector, in that language (`Español`).
+    /// The name shown in the selector, in that language (`Español (Latinoamérica)`).
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -46,7 +46,7 @@ pub const LANGUAGES: &[Language] = &[
     },
     Language {
         code: "es",
-        name: "Español",
+        name: "Español (Latinoamérica)",
         texts: include_str!("../locales/es.json"),
     },
     Language {
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(LANGUAGES[0].code(), DEFAULT);
         assert_eq!(LANGUAGES[0].name(), "English");
         assert_eq!(LANGUAGES[1].code(), "es");
-        assert_eq!(LANGUAGES[1].name(), "Español");
+        assert_eq!(LANGUAGES[1].name(), "Español (Latinoamérica)");
         assert!(
             LANGUAGES[0].texts.contains("\"settings.language.title\""),
             "the default language's file holds the keys"
